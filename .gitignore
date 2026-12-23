@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Android Studio
+.idea/
+*.iml
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing / secrets
+*.jks
+*.keystore
+google-services.json
+
+# Firebase local emulator data
+.firebase/
+ui-debug.log
+
+# OS
+.DS_Store
+Thumbs.db

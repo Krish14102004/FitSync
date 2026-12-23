@@ -1,0 +1,328 @@
+# FitSync — Architecture and Application Flow
+
+> Platform decision: Native Android using Kotlin + Jetpack Compose.  
+> Note: The earlier planning note mentioned React, but the confirmed platform choice is Android-only with Kotlin + Jetpack Compose. This document follows that confirmed choice. React is not part of this architecture.
+
+## 1. Technology stack
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Android UI | Kotlin + Jetpack Compose + Material 3 | Screens and UI components |
+| Navigation | Navigation Compose | Navigation between app destinations |
+| Architecture | MVVM, repository pattern | UI state and separation of concerns |
+| Dependency injection | Hilt | Dependency management |
+| Async/state | Kotlin Coroutines + Flow | Background work and observable state |
+| Local persistence | Room + DataStore | Offline cache and user preferences |
+| Backend | Firebase | Managed backend services |
+| Authentication | Firebase Authentication | Account identity |
+| Cloud database | Cloud Firestore | User data and synchronization |
+| Push notifications | Firebase Cloud Messaging | Remote notifications if needed |
+| Local reminders | WorkManager / AlarmManager as justified | Scheduled local gym reminders |
+| Image storage | Firebase Storage (deferred unless needed) | Optional user media |
+| Testing | JUnit, MockK, Compose UI Test | Unit and UI testing |
+| Build | Gradle Kotlin DSL | Build configuration |
+
+Use Firebase BoM to align Firebase dependency versions. Confirm current Android/Firebase compatibility during implementation rather than copying stale version numbers into this document.
+
+## 2. High-level architecture
+
+```text
+FitSync Android App
+|
++-- Owner experience
+|   +-- Dashboard
+|   +-- Weekly workout plan
+|   +-- Exercise library
+|   +-- Workout session
+|   +-- Food diary
+|   +-- Favourite foods
+|   +-- Protein summary
+|   +-- Gym reminders
+|   +-- Sharing controls
+|
++-- Family viewer experience
+|   +-- Family Progress Check
+|   +-- Shared progress dashboard (read-only)
+|
++-- Presentation layer (Compose screens + ViewModels)
+|
++-- Domain layer (models, use cases, validation)
+|
++-- Data layer (repositories, local data sources, remote data sources)
+|
++-- Firebase services
+    +-- Authentication
+    +-- Firestore
+    +-- Cloud Messaging (optional)
+```
+
+## 3. Application flow
+
+### 3.1 Sign-in and role-aware navigation
+- User signs in through Firebase Authentication.
+- App loads the user's profile and active family connections.
+- The same application supports owner and family-viewer experiences.
+- A user may be an owner of their own data and a viewer of another person's shared data.
+- Do not treat the account role as a single global role if a user can have both relationships.
+- Route to the correct screen based on the selected context and verified connection permissions.
+
+### 3.2 Recurring workout plan
+- Owner creates a `WorkoutPlan` with an effective start date and weekly day assignments.
+- Each assignment contains a muscle group and planned exercises.
+- Dashboard resolves the current weekday against the active plan.
+- The plan is reused each week until edited or deactivated.
+- On edit, create a new plan version or update the active plan while retaining a version/snapshot reference for sessions.
+- When a workout session starts, store a snapshot of the planned exercises/targets so later plan edits do not rewrite the session.
+
+### 3.3 Food logging
+- Favourite food is a reusable template.
+- Selecting a favourite creates a new `FoodLogEntry` for the selected date.
+- Calculate protein from the confirmed quantity and the favourite's protein basis.
+- Store the calculated protein amount in the log entry as a snapshot.
+- Changing the favourite later does not recalculate historical entries.
+
+### 3.4 Family Progress Check
+- Owner creates a time-limited invitation or request.
+- Family member authenticates independently.
+- Owner approves the connection.
+- Backend stores a relationship record and sharing permissions.
+- Family viewer reads only an explicitly shared projection/collection or data allowed by Firestore Security Rules.
+- All writes to owner records are denied to the viewer.
+- Owner can revoke the connection; rules must then deny future reads.
+
+## 4. Suggested Firestore data model
+
+```text
+users/{ownerUid}
+  profile
+  settings
+  activeWorkoutPlanId
+
+users/{ownerUid}/workoutPlans/{planId}
+  name
+  status
+  effectiveFrom
+  version
+  weeklySchedule: [
+    {
+      dayOfWeek,
+      muscleGroup,
+      exercises: [
+        { exerciseId, name, targetSets, targetReps, targetWeight }
+      ]
+    }
+  ]
+  updatedAt
+
+users/{ownerUid}/workoutSessions/{sessionId}
+  scheduledDate
+  planId
+  planVersion
+  planSnapshot
+  status
+  startedAt
+  completedAt
+  exerciseResults: [...]
+
+users/{ownerUid}/favouriteFoods/{favouriteId}
+  name
+  defaultQuantity
+  unit
+  proteinGramsPerServing
+  servingPresets
+  updatedAt
+
+users/{ownerUid}/foodLogs/{foodLogId}
+  consumedAt
+  foodNameSnapshot
+  quantity
+  unit
+  proteinGramsSnapshot
+  sourceFavouriteId
+
+users/{ownerUid}/dailySummaries/{yyyy-MM-dd}
+  proteinTargetGrams
+  loggedProteinGrams
+  workoutStatus
+
+users/{ownerUid}/familyConnections/{connectionId}
+  viewerUid
+  status
+  permissions
+  createdAt
+  approvedAt
+  revokedAt
+
+familyInvitations/{invitationId}
+  ownerUid
+  tokenHash
+  expiresAt
+  status
+```
+
+Security note: this is a conceptual schema. Do not expose invitation secrets in readable documents. Prefer callable backend logic or another trusted mechanism for validating, rate-limiting, and consuming invitations. Firestore Security Rules must validate relationship status and permissions. Do not rely on client-side filtering.
+
+## 5. Deployment and distribution
+
+- The Android client is packaged as an APK for installation on each smartphone.
+- The same app build is installed on both phones; each person signs in with a separate Firebase Authentication account.
+- Firebase Authentication and Cloud Firestore are the cloud backend. Both app installations connect to the same Firebase project.
+- A separate VPS, custom backend server, website, or domain is not required for the initial personal-use release.
+- Google Play Store publication is optional. Initial distribution will use a privately shared, signed release APK.
+- Firebase App Distribution may be used for invited testers during development. Google Play internal/closed testing or public publication can be considered later, but neither is mandatory.
+- Normal APK updates must retain the same application ID and signing identity, and use a higher version code.
+
+See [deployment.md](deployment.md) for the detailed workflow and security checklist.
+
+## 6. Recommended project folder structure
+
+```text
+FitSync/
+├── PRD.md
+├── architecture.md
+├── rules.md
+├── phases.md
+├── design.md
+├── memory.md
+├── README.md
+├── .gitignore
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+├── gradle/
+│   └── wrapper/
+│       ├── gradle-wrapper.jar
+│       └── gradle-wrapper.properties
+├── app/
+│   ├── build.gradle.kts
+│   ├── proguard-rules.pro
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── java/com/fitsync/app/
+│       │   │   ├── FitSyncApplication.kt
+│       │   │   ├── MainActivity.kt
+│       │   │   ├── navigation/
+│       │   │   │   ├── AppNavHost.kt
+│       │   │   │   └── Routes.kt
+│       │   │   ├── core/
+│       │   │   │   ├── common/
+│       │   │   │   ├── designsystem/
+│       │   │   │   │   ├── Color.kt
+│       │   │   │   │   ├── Type.kt
+│       │   │   │   │   ├── Shape.kt
+│       │   │   │   │   └── Theme.kt
+│       │   │   │   ├── errors/
+│       │   │   │   ├── notifications/
+│       │   │   │   └── validation/
+│       │   │   ├── data/
+│       │   │   │   ├── local/
+│       │   │   │   │   ├── database/
+│       │   │   │   │   └── datastore/
+│       │   │   │   ├── remote/
+│       │   │   │   │   └── firebase/
+│       │   │   │   ├── mapper/
+│       │   │   │   └── repository/
+│       │   │   ├── domain/
+│       │   │   │   ├── model/
+│       │   │   │   ├── repository/
+│       │   │   │   └── usecase/
+│       │   │   ├── feature/
+│       │   │   │   ├── auth/
+│       │   │   │   ├── dashboard/
+│       │   │   │   ├── workoutplan/
+│       │   │   │   ├── exerciselibrary/
+│       │   │   │   ├── workoutsession/
+│       │   │   │   ├── nutrition/
+│       │   │   │   ├── favourites/
+│       │   │   │   ├── reminders/
+│       │   │   │   └── family/
+│       │   │   └── di/
+│       │   └── res/
+│       │       ├── drawable/
+│       │       ├── mipmap/
+│       │       └── values/
+│       ├── test/
+│       │   └── java/com/fitsync/app/
+│       └── androidTest/
+│           └── java/com/fitsync/app/
+├── firebase/
+│   ├── firestore.rules
+│   ├── firestore.indexes.json
+│   └── README.md
+└── docs/
+    ├── decisions/
+    └── screenshots/
+```
+
+## 6. Folder and file responsibilities
+
+### Root documentation
+- `PRD.md` — what to build, users, requirements, acceptance criteria.
+- `architecture.md` — app flow, architecture, technology choices, and file map.
+- `rules.md` — engineering standards, security boundaries, AI constraints.
+- `phases.md` — implementation milestones and completion criteria.
+- `design.md` — design tokens, colors, typography, components, and UI guidance.
+- `memory.md` — living project handoff log; initially contains only maintenance instructions.
+- `README.md` — setup instructions, prerequisites, build/run commands, and project overview.
+
+### Android entry points
+- `FitSyncApplication.kt` — application class, app-wide initialization, dependency injection setup.
+- `MainActivity.kt` — Android activity that hosts the Compose application.
+- `AndroidManifest.xml` — app declaration, permissions, notification/receiver declarations.
+
+### Navigation
+- `AppNavHost.kt` — navigation graph and top-level destinations.
+- `Routes.kt` — typed or centralized route definitions.
+
+### Core
+- `common/` — reusable extensions and small utilities with no feature-specific business logic.
+- `designsystem/` — shared theme, colors, typography, shapes, and reusable UI components.
+- `errors/` — app error types and user-safe error mapping.
+- `notifications/` — notification channels and reminder scheduling helpers.
+- `validation/` — reusable input validation.
+
+### Data
+- `local/database/` — Room database, entities, DAOs, migrations, if local persistence is used.
+- `local/datastore/` — DataStore preferences.
+- `remote/firebase/` — Firebase Auth and Firestore data-source implementations.
+- `mapper/` — conversion between remote/local DTOs and domain models.
+- `repository/` — repository implementations combining local and remote data.
+
+### Domain
+- `model/` — framework-independent business models.
+- `repository/` — repository contracts/interfaces.
+- `usecase/` — actions such as `GetTodayWorkout`, `SaveWorkoutPlan`, `LogFavouriteFood`, and `GetProteinSummary`.
+
+### Features
+Each feature folder should contain its own Compose screens, ViewModels, UI state, and feature-specific components.
+- `auth/` — registration, sign-in, sign-out, account recovery.
+- `dashboard/` — today's workout, protein summary, and quick actions.
+- `workoutplan/` — recurring weekly plan creation and editing.
+- `exerciselibrary/` — searchable exercise catalog.
+- `workoutsession/` — active workout, sets/reps/weight, completion.
+- `nutrition/` — daily food diary and protein totals.
+- `favourites/` — saved foods and serving presets.
+- `reminders/` — gym reminder settings and scheduling.
+- `family/` — invitation, approval, connection management, read-only progress view.
+
+### Firebase
+- `firestore.rules` — server-enforced authorization rules.
+- `firestore.indexes.json` — required composite indexes.
+- `README.md` — Firebase project setup and deployment notes. Never commit service-account private keys.
+
+## 7. Dependency direction
+
+- UI depends on ViewModels and domain use cases.
+- ViewModels depend on use cases, not Firebase SDK classes directly.
+- Use cases depend on domain repository interfaces.
+- Data repositories implement domain repository interfaces.
+- Domain models should not depend on Android, Compose, or Firebase classes.
+
+## 8. Important data rules
+
+- Weekly plan is recurring configuration, not a daily record.
+- A session is a dated historical event and must preserve the plan snapshot used at the time.
+- A favourite food is a reusable template, not a food diary entry.
+- A food log is a dated record and stores a protein-value snapshot.
+- Family access is a relationship with explicit permissions and revocation.
