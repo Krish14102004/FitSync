@@ -25,12 +25,36 @@ FitSync is a native Android fitness and nutrition tracker with recurring workout
 - See [deployment.md](deployment.md) for the release and security workflow.
 
 ## Initial setup
-1. Install Android Studio and a compatible JDK.
-2. Open the Android project in Android Studio.
-3. Create a Firebase project and register the Android application.
-4. Configure Firebase using the official Android setup instructions.
-5. Add the required Gradle dependencies.
-6. Run the app on an emulator or physical Android device.
+### Requirements
+- Android Studio Panda 4 or a newer version that supports Android Gradle Plugin 9.2.
+- JDK 17. Android Studio's bundled JDK is recommended; the Gradle wrapper uses it when configured in Android Studio.
+- Android SDK Platform 37.0. Install it from **Tools > SDK Manager > SDK Platforms**.
+- A running emulator or an Android phone with USB debugging enabled to install the app.
+
+VS Code can be used to edit the project. Android Studio is still useful for SDK management, Gradle sync, and starting an emulator.
+
+### Build and test on Windows
+Open a PowerShell terminal in the repository root and run:
+
+```powershell
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat lintDebug
+.\gradlew.bat assembleDebug
+```
+
+The debug APK is created at `app\build\outputs\apk\debug\app-debug.apk`.
+With an emulator or authorized phone running, install the debug build with:
+
+```powershell
+.\gradlew.bat installDebug
+```
+
+Open the repository root (the folder containing `settings.gradle.kts`) in Android Studio to sync the Gradle project, or continue to use VS Code and its integrated terminal.
+
+If building from VS Code, make sure `JAVA_HOME` points to a JDK 17 installation and that `ANDROID_HOME` or the ignored `local.properties` file identifies your Android SDK. These are machine-specific settings and must not be committed.
+
+### Firebase status
+The Android module is wired for Firebase using the Google Services Gradle plugin and Firebase BoM, with Authentication and Firestore SDK dependencies declared. No sign-in screens, Firebase data operations, or security rules are implemented yet; those belong to Phase 1. The project-specific `google-services.json` belongs in `app/` and is ignored by Git. See [firebase/README.md](firebase/README.md) for setup and security notes.
 
 The initial scaffold contains planning documents and a proposed source layout. Android source/build files are to be generated during Phase 0.
 
