@@ -2,6 +2,7 @@ package com.fitsync.app.data.remote.firebase
 
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,7 +30,7 @@ class FirestoreProfileDataSource @Inject constructor(
                 "createdAt" to (existing.get("createdAt") ?: FieldValue.serverTimestamp()),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
-            transaction.set(document, profile)
+            transaction.set(document, profile, SetOptions.merge())
         }.await()
     }
 

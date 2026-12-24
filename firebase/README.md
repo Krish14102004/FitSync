@@ -9,9 +9,10 @@ The app uses Firebase Authentication for email/password accounts and Cloud
 Firestore for each account's profile document at `users/{uid}`. Enable the
 Email/Password provider and create the Firestore database in production mode
 in the selected `asia-south1` (Mumbai) region. The app expects the owner-only
-rules in `firestore.rules` to be published before profile setup can succeed.
-Those rules permit an owner to read and write only their own profile and deny
-all profile deletion and nested-document access by default.
+rules in `firestore.rules` to be published before profile setup or weekly-plan
+synchronization can succeed. Owners can access only their profile and their
+immutable workout-plan versions; other nested documents remain denied until
+their feature-specific rules are implemented.
 
 Review and publish the rules in the Firebase Console under Firestore Database
 > Rules. Use the Firebase Emulator Suite to test owner access, cross-user
@@ -19,23 +20,30 @@ denial, and write validation before deploying rules to production.
 
 ### Run the local rules tests
 
-The emulator tests use Node.js 22.12 or newer and JDK 21. Android app builds
-can continue using the project's JDK 17 configuration.
+The emulator tests use Node.js 22.12 or newer. The currently resolved
+Firebase CLI 15.40.0 reports that its Firestore Emulator needs JDK 25 or newer.
+Android app builds can continue using the project's JDK 17 configuration.
 
 From PowerShell at the repository root:
 
 ```powershell
 Set-Location .\firebase
 npm.cmd install
-$env:JAVA_HOME = 'C:\path\to\JDK-21'
+$env:JAVA_HOME = 'C:\path\to\JDK-25'
 $env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+java -version
 npm.cmd run test:rules
 ```
 
+Replace the example `JAVA_HOME` with the actual installed JDK 25+ directory.
+Verify that `java -version` reports 25 or newer before starting the emulator.
+
 The suite starts a local Firestore Emulator with the rules from
-`firestore.rules`, runs five owner/denial/validation cases, then stops the
-emulator. It uses a fake project ID and does not deploy rules or require
-Firebase login.
+`firestore.rules`, runs eight profile/workout-plan authorization and validation
+cases, then stops the emulator. It uses a fake project ID and does not deploy
+rules or require Firebase login. After the local tests pass, manually publish
+the updated `firestore.rules` in the Firebase Console before using the plan
+editor against the live project.
 
 The Firebase BoM is pinned to `34.19.0` for the current Android Studio Panda 4
 and AGP 9.2 toolchain. BoM `35.3.0` selects Firebase Auth `25.0.0`, whose Kotlin

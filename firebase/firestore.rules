@@ -20,7 +20,9 @@ service cloud.firestore {
             'displayName',
             'dailyProteinTargetGrams',
             'createdAt',
-            'updatedAt'
+            'updatedAt',
+            'activeWorkoutPlanId',
+            'workoutPlanStatus'
           ])
           && request.resource.data.email == request.auth.token.email
           && request.resource.data.displayName is string
@@ -30,7 +32,143 @@ service cloud.firestore {
           && request.resource.data.dailyProteinTargetGrams >= 1
           && request.resource.data.dailyProteinTargetGrams <= 500
           && request.resource.data.createdAt is timestamp
-          && request.resource.data.updatedAt == request.time;
+          && request.resource.data.updatedAt == request.time
+          && hasValidWorkoutPlanPointer();
+      }
+
+      function hasValidWorkoutPlanPointer() {
+        let data = request.resource.data;
+        let hasPlanId = data.keys().hasAny(['activeWorkoutPlanId']);
+        let hasPlanStatus = data.keys().hasAny(['workoutPlanStatus']);
+        return (!hasPlanId && !hasPlanStatus)
+          || (
+            hasPlanId
+            && hasPlanStatus
+            && data.activeWorkoutPlanId is string
+            && data.activeWorkoutPlanId.size() > 0
+            && data.workoutPlanStatus in ['ACTIVE', 'PAUSED']
+            && existsAfter(
+              /databases/$(database)/documents/users/$(userId)/workoutPlans/$(data.activeWorkoutPlanId)
+            )
+          );
+      }
+
+      function validExerciseTargetsForGroup(targets, muscleGroup) {
+        return targets is map
+          && targets.keys().size() > 0
+          && (
+            (
+              muscleGroup == 'CHEST'
+              && targets.keys().hasOnly(['push-up', 'dumbbell-bench-press'])
+            )
+            || (
+              muscleGroup == 'BACK'
+              && targets.keys().hasOnly(['cable-row', 'lat-pulldown'])
+            )
+            || (
+              muscleGroup == 'SHOULDERS'
+              && targets.keys().hasOnly(['shoulder-press', 'lateral-raise'])
+            )
+            || (
+              muscleGroup == 'ARMS'
+              && targets.keys().hasOnly(['biceps-curl', 'triceps-pressdown'])
+            )
+            || (
+              muscleGroup == 'LEGS'
+              && targets.keys().hasOnly(['goblet-squat', 'romanian-deadlift'])
+            )
+            || (
+              muscleGroup == 'CORE'
+              && targets.keys().hasOnly(['plank', 'dead-bug'])
+            )
+          );
+      }
+
+      function validWorkoutPlanDay(day, dayOfWeek) {
+        return day is map
+          && day.keys().hasOnly([
+            'dayOfWeek',
+            'status',
+            'muscleGroup',
+            'exercises'
+          ])
+          && day.dayOfWeek == dayOfWeek
+          && day.status in ['UNSCHEDULED', 'REST', 'WORKOUT']
+          && day.exercises is map
+          && (
+            (
+              day.status in ['UNSCHEDULED', 'REST']
+              && day.muscleGroup == null
+              && day.exercises.keys().size() == 0
+            )
+            || (
+              day.status == 'WORKOUT'
+              && day.muscleGroup in [
+                'CHEST',
+                'BACK',
+                'SHOULDERS',
+                'ARMS',
+                'LEGS',
+                'CORE'
+              ]
+              && validExerciseTargetsForGroup(day.exercises, day.muscleGroup)
+            )
+          );
+      }
+
+      function validWeeklySchedule(schedule) {
+        return schedule is map
+          && schedule.keys().hasOnly([
+            'MONDAY',
+            'TUESDAY',
+            'WEDNESDAY',
+            'THURSDAY',
+            'FRIDAY',
+            'SATURDAY',
+            'SUNDAY'
+          ])
+          && validWorkoutPlanDay(schedule.MONDAY, 'MONDAY')
+          && validWorkoutPlanDay(schedule.TUESDAY, 'TUESDAY')
+          && validWorkoutPlanDay(schedule.WEDNESDAY, 'WEDNESDAY')
+          && validWorkoutPlanDay(schedule.THURSDAY, 'THURSDAY')
+          && validWorkoutPlanDay(schedule.FRIDAY, 'FRIDAY')
+          && validWorkoutPlanDay(schedule.SATURDAY, 'SATURDAY')
+          && validWorkoutPlanDay(schedule.SUNDAY, 'SUNDAY');
+      }
+
+      function validWorkoutPlanVersion() {
+        return request.resource.data.keys().hasOnly([
+            'version',
+            'weeklySchedule',
+            'createdAt'
+          ])
+          && request.resource.data.version is int
+          && request.resource.data.version > 0
+          && request.resource.data.createdAt == request.time
+          && validWeeklySchedule(request.resource.data.weeklySchedule);
+      }
+
+      function profilePointsToNewPlan(planId) {
+        let profilePath = /databases/$(database)/documents/users/$(userId);
+        return existsAfter(profilePath)
+          && getAfter(profilePath).data.get('activeWorkoutPlanId', null) == planId
+          && getAfter(profilePath).data.workoutPlanStatus == 'ACTIVE';
+      }
+
+      function hasValidWorkoutPlanPointerChange() {
+        let oldPlanId = resource.data.get('activeWorkoutPlanId', null);
+        let newPlanId = request.resource.data.get('activeWorkoutPlanId', null);
+        return oldPlanId == newPlanId
+          || (
+            newPlanId is string
+            && request.resource.data.workoutPlanStatus == 'ACTIVE'
+            && !exists(
+              /databases/$(database)/documents/users/$(userId)/workoutPlans/$(newPlanId)
+            )
+            && existsAfter(
+              /databases/$(database)/documents/users/$(userId)/workoutPlans/$(newPlanId)
+            )
+          );
       }
 
       allow read: if isOwner();
@@ -39,8 +177,17 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow update: if isOwner()
         && hasValidProfile()
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        && hasValidWorkoutPlanPointerChange();
       allow delete: if false;
+
+      match /workoutPlans/{planId} {
+        allow read: if isOwner();
+        allow create: if isOwner()
+          && validWorkoutPlanVersion()
+          && profilePointsToNewPlan(planId);
+        allow update, delete: if false;
+      }
 
       match /{document=**} {
         allow read, write: if false;

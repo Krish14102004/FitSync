@@ -67,12 +67,13 @@ FitSync Android App
 - Route to the correct screen based on the selected context and verified connection permissions.
 
 ### 3.2 Recurring workout plan
-- Owner creates a `WorkoutPlan` with an effective start date and weekly day assignments.
-- Each assignment contains a muscle group and planned exercises.
-- Dashboard resolves the current weekday against the active plan.
-- The plan is reused each week until edited or deactivated.
-- On edit, create a new plan version or update the active plan while retaining a version/snapshot reference for sessions.
-- When a workout session starts, store a snapshot of the planned exercises/targets so later plan edits do not rewrite the session.
+- Owner assigns each weekday as unscheduled, rest, or a workout with a muscle group and planned exercises.
+- A workout target stores exercise ID/name snapshot, sets, reps, and optional weight in kilograms.
+- The weekly schedule repeats until the owner pauses it or saves a replacement version.
+- Saving creates an immutable `users/{uid}/workoutPlans/vN` document and atomically updates the profile's `activeWorkoutPlanId` and `workoutPlanStatus` fields.
+- Pausing/resuming changes only the profile status; it does not edit the plan version.
+- Firestore rules allow only the owner to read plan versions, validate weekday/status/muscle-group combinations and approved exercise IDs, and deny version updates/deletes. The domain validator checks exercise target names, sets, reps, and optional kilogram weights before app saves; those numeric target fields are not independently range-checked by Firestore rules.
+- Phase 3 workout sessions must store the plan ID/version and a snapshot of targets so future plan edits cannot rewrite history. Session snapshots are not part of the current plan-editor slice.
 
 ### 3.3 Food logging
 - Favourite food is a reusable template.
@@ -94,25 +95,28 @@ FitSync Android App
 
 ```text
 users/{ownerUid}
-  profile
-  settings
-  activeWorkoutPlanId
-
-users/{ownerUid}/workoutPlans/{planId}
-  name
-  status
-  effectiveFrom
-  version
-  weeklySchedule: [
-    {
-      dayOfWeek,
-      muscleGroup,
-      exercises: [
-        { exerciseId, name, targetSets, targetReps, targetWeight }
-      ]
-    }
-  ]
+  email
+  displayName
+  dailyProteinTargetGrams
+  createdAt
   updatedAt
+  activeWorkoutPlanId?   # e.g. "v2"
+  workoutPlanStatus?     # "ACTIVE" or "PAUSED"
+
+users/{ownerUid}/workoutPlans/{versionId}
+  version                # positive integer matching versionId, e.g. 2
+  createdAt
+  weeklySchedule:
+    MONDAY:
+      dayOfWeek           # matches the map key
+      status              # "UNSCHEDULED", "REST", or "WORKOUT"
+      muscleGroup         # null unless status is "WORKOUT"
+      exercises:
+        {exerciseId}:
+          nameSnapshot
+          targetSets
+          targetReps
+          targetWeightKg   # nullable
 
 users/{ownerUid}/workoutSessions/{sessionId}
   scheduledDate
