@@ -1,7 +1,7 @@
 # FitSync — Design System
 
 > Initial visual direction: modern, calm, focused fitness utility.  
-> Theme: dark-first with a supported light theme.  
+> Theme: dark mode is the app default; the light palette is retained for a future explicit preference.
 > Avoid a noisy bodybuilding aesthetic; the app should make daily tracking quick.
 
 ## 1. Brand direction
@@ -116,6 +116,12 @@ Prioritize:
 - Use progress animation sparingly.
 - Avoid celebratory animation for every minor action.
 - Always pair color with text or icon so state is not color-only.
+- Prefer a brief pulse or state change to confirm an action; do not make users wait for decorative motion.
+- Expand the relevant control in place when possible, and use short crossfades instead of blank or white transition frames.
+- Keep layouts stable while loading; use reserved space and a small progress indicator when completion time is unknown. Show percentages only when measurable.
+- Optimistic changes are appropriate only for reversible local interactions; clearly distinguish pending changes from server-confirmed sync.
+- Android has no hover interaction: do not add hover-only prefetch. Keep primary tap targets at least 48dp and limit simultaneous choices to reduce decision time.
+- Provide explicit retry after recoverable failures. Do not silently retry or show fake progress.
 
 ## 8. Accessibility
 - Support dark and light themes.

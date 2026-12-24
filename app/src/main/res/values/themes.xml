@@ -1,3 +1,9 @@
 <resources>
-    <style name="Theme.FitSync" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Theme.FitSync" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#43C982</item>
+        <item name="android:statusBarColor">#101412</item>
+        <item name="android:navigationBarColor">#101412</item>
+        <item name="android:windowBackground">#101412</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

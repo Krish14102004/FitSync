@@ -5,11 +5,37 @@ development Firebase project. Download its `google-services.json` and place it
 in the `app/` directory. The Google Services Gradle plugin reads that file;
 its project-specific values are not committed to Git.
 
-The app module declares Firebase Authentication and Cloud Firestore SDKs, but
-does not yet perform sign-in or database operations. Before Phase 1, enable the
+The app uses Firebase Authentication for email/password accounts and Cloud
+Firestore for each account's profile document at `users/{uid}`. Enable the
 Email/Password provider and create the Firestore database in production mode
-in the selected `asia-south1` (Mumbai) region. Keep its default-deny rules
-until owner-only rules are designed and tested.
+in the selected `asia-south1` (Mumbai) region. The app expects the owner-only
+rules in `firestore.rules` to be published before profile setup can succeed.
+Those rules permit an owner to read and write only their own profile and deny
+all profile deletion and nested-document access by default.
+
+Review and publish the rules in the Firebase Console under Firestore Database
+> Rules. Use the Firebase Emulator Suite to test owner access, cross-user
+denial, and write validation before deploying rules to production.
+
+### Run the local rules tests
+
+The emulator tests use Node.js 22.12 or newer and JDK 21. Android app builds
+can continue using the project's JDK 17 configuration.
+
+From PowerShell at the repository root:
+
+```powershell
+Set-Location .\firebase
+npm.cmd install
+$env:JAVA_HOME = 'C:\path\to\JDK-21'
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+npm.cmd run test:rules
+```
+
+The suite starts a local Firestore Emulator with the rules from
+`firestore.rules`, runs five owner/denial/validation cases, then stops the
+emulator. It uses a fake project ID and does not deploy rules or require
+Firebase login.
 
 The Firebase BoM is pinned to `34.19.0` for the current Android Studio Panda 4
 and AGP 9.2 toolchain. BoM `35.3.0` selects Firebase Auth `25.0.0`, whose Kotlin

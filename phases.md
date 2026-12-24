@@ -45,6 +45,7 @@ Exit criteria:
 Tasks:
 - Create exercise library categories: chest, back, shoulders, arms, legs, core.
 - Add starter exercise entries and descriptions.
+- Add an original, accessible front/back muscle-group wireframe so users can select a focus area; keep it schematic and informational, not medical guidance.
 - Build weekly plan editor.
 - Allow a muscle group and exercise list to be assigned to each weekday.
 - Persist the active plan in Firestore.
