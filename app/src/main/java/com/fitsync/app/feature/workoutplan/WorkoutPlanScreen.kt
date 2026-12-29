@@ -51,7 +51,7 @@ fun WorkoutPlanScreen(
                 onRetry = viewModel::retryLoad,
                 onSelectDay = viewModel::selectDay,
                 onDayStatusChanged = viewModel::updateDayStatus,
-                onMuscleGroupSelected = viewModel::selectMuscleGroup,
+                onMuscleGroupToggled = viewModel::toggleMuscleGroup,
                 onExerciseToggled = viewModel::toggleExercise,
                 onExerciseTargetChanged = viewModel::updateExerciseTarget,
                 onSave = viewModel::save,

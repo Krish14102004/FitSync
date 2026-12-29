@@ -9,10 +9,21 @@ The app uses Firebase Authentication for email/password accounts and Cloud
 Firestore for each account's profile document at `users/{uid}`. Enable the
 Email/Password provider and create the Firestore database in production mode
 in the selected `asia-south1` (Mumbai) region. The app expects the owner-only
-rules in `firestore.rules` to be published before profile setup or weekly-plan
-synchronization can succeed. Owners can access only their profile and their
-immutable workout-plan versions; other nested documents remain denied until
-their feature-specific rules are implemented.
+rules in `firestore.rules` to be published before profile setup, weekly-plan,
+or workout-session synchronization can succeed. Users can access only their
+own profile and immutable workout-plan versions. Workout sessions are also
+owner-only; a session's plan reference and snapshot must match an existing
+immutable plan version, and those historical fields cannot be changed or
+deleted. Only in-progress sessions can be updated; completed, partial, or
+skipped sessions cannot be reopened. Workout days support a primary
+`muscleGroup` plus optional `additionalMuscleGroups`, while existing
+single-group plans remain readable without migration; a workout day supports
+at most two distinct muscle groups. Rules validate the primary group and limit
+the additional-group list to one item; the app's domain validator checks that
+the second group is supported and distinct, and that exercises come from the
+catalog, match a selected group, and use valid targets.
+Other nested documents remain denied until their feature-specific rules are
+implemented.
 
 Review and publish the rules in the Firebase Console under Firestore Database
 > Rules. Use the Firebase Emulator Suite to test owner access, cross-user
@@ -39,11 +50,11 @@ Replace the example `JAVA_HOME` with the actual installed JDK 25+ directory.
 Verify that `java -version` reports 25 or newer before starting the emulator.
 
 The suite starts a local Firestore Emulator with the rules from
-`firestore.rules`, runs eight profile/workout-plan authorization and validation
-cases, then stops the emulator. It uses a fake project ID and does not deploy
-rules or require Firebase login. After the local tests pass, manually publish
-the updated `firestore.rules` in the Firebase Console before using the plan
-editor against the live project.
+`firestore.rules`, runs twelve profile/workout-plan/session authorization and
+validation cases, then stops the emulator. It uses a fake project ID and does
+not deploy rules or require Firebase login. After the local tests pass,
+manually publish the updated `firestore.rules` in the Firebase Console before
+using workout-session synchronization against the live project.
 
 The Firebase BoM is pinned to `34.19.0` for the current Android Studio Panda 4
 and AGP 9.2 toolchain. BoM `35.3.0` selects Firebase Auth `25.0.0`, whose Kotlin

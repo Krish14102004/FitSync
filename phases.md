@@ -47,7 +47,7 @@ Tasks:
 - Add starter exercise entries and descriptions.
 - Add an original, accessible front/back muscle-group wireframe so users can select a focus area; keep it schematic and informational, not medical guidance.
 - Build weekly plan editor.
-- Allow a muscle group and exercise list to be assigned to each weekday.
+- Allow one or more muscle groups and matching exercise lists to be assigned to each weekday.
 - Persist the active plan in Firestore.
 - Resolve today's plan from weekday and active plan.
 - Add edit/pause/replace behavior.

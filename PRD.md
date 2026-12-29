@@ -15,7 +15,7 @@ The workout plan is configured once and repeats on its assigned days until the o
 
 ### Primary user — Fitness tracker owner
 - Creates and maintains a weekly workout schedule.
-- Sees the planned muscle group and exercises for the current day.
+- Sees the planned muscle groups and exercises for the current day.
 - Records sets, reps, weights, and workout completion.
 - Logs food and tracks estimated daily protein intake.
 - Saves frequently consumed foods as favourites for quick logging.
@@ -49,7 +49,7 @@ The workout plan is configured once and repeats on its assigned days until the o
 - Determine the user's role and permissions from trusted backend data, not a client-side toggle.
 
 ### 4.2 Recurring weekly workout plan
-- Owner creates a weekly plan by selecting days and muscle groups.
+- Owner creates a weekly plan by selecting days and one or two muscle groups for each workout day (for example, Chest + Arms on Monday).
 - Example: Monday Chest, Tuesday Back, Wednesday Rest, Thursday Shoulders, Friday Legs, Saturday Arms, Sunday Rest.
 - The plan persists and automatically appears on the relevant day each week.
 - The plan remains active until the owner edits, pauses, or replaces it.
@@ -59,7 +59,7 @@ The workout plan is configured once and repeats on its assigned days until the o
 - Support rest days and an unscheduled day state.
 
 ### 4.3 Daily workout execution
-- Show today's planned muscle group and exercises.
+- Show today's planned muscle groups and exercises.
 - Allow the owner to record completed sets, reps, and weight.
 - Allow exercises or sets to be marked complete.
 - Mark the session complete, partially complete, skipped, or not started.
@@ -135,7 +135,7 @@ Do not make optional features dependencies of core flows.
 
 ### Daily workout
 1. Open dashboard.
-2. See today's scheduled muscle group and exercises.
+2. See today's scheduled muscle groups and exercises.
 3. Start workout.
 4. Record sets, reps, and weights.
 5. Finish or mark the session appropriately.

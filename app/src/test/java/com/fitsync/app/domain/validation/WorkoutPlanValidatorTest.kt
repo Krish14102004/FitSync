@@ -16,7 +16,7 @@ class WorkoutPlanValidatorTest {
             when (day.dayOfWeek) {
                 DayOfWeek.MONDAY -> day.copy(
                     status = WorkoutDayStatus.WORKOUT,
-                    muscleGroup = MuscleGroup.CHEST,
+                    muscleGroups = listOf(MuscleGroup.CHEST),
                     exercises = listOf(
                         PlannedExercise(
                             exerciseId = "push-up",
@@ -41,7 +41,7 @@ class WorkoutPlanValidatorTest {
             if (day.dayOfWeek == DayOfWeek.MONDAY) {
                 day.copy(
                     status = WorkoutDayStatus.WORKOUT,
-                    muscleGroup = MuscleGroup.CHEST,
+                    muscleGroups = listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
                     exercises = listOf(
                         PlannedExercise(
                             exerciseId = "lat-pulldown",
@@ -64,6 +64,54 @@ class WorkoutPlanValidatorTest {
     }
 
     @Test
+    fun acceptsMultipleMuscleGroupsWithMatchingExercises() {
+        val schedule = emptyWorkoutWeek().map { day ->
+            if (day.dayOfWeek == DayOfWeek.MONDAY) {
+                day.copy(
+                    status = WorkoutDayStatus.WORKOUT,
+                    muscleGroups = listOf(MuscleGroup.CHEST, MuscleGroup.ARMS),
+                    exercises = listOf(
+                        PlannedExercise("push-up", "Push-up", 3, 10, null),
+                        PlannedExercise("biceps-curl", "Dumbbell biceps curl", 3, 10, null),
+                    ),
+                )
+            } else {
+                day
+            }
+        }
+
+        assertNull(WorkoutPlanValidator.validate(schedule))
+    }
+
+    @Test
+    fun rejectsMoreThanTwoMuscleGroupsForOneWorkoutDay() {
+        val schedule = emptyWorkoutWeek().map { day ->
+            if (day.dayOfWeek == DayOfWeek.MONDAY) {
+                day.copy(
+                    status = WorkoutDayStatus.WORKOUT,
+                    muscleGroups = listOf(
+                        MuscleGroup.CHEST,
+                        MuscleGroup.ARMS,
+                        MuscleGroup.BACK,
+                    ),
+                    exercises = listOf(
+                        PlannedExercise("push-up", "Push-up", 3, 10, null),
+                        PlannedExercise("biceps-curl", "Dumbbell biceps curl", 3, 10, null),
+                        PlannedExercise("lat-pulldown", "Lat pulldown", 3, 10, null),
+                    ),
+                )
+            } else {
+                day
+            }
+        }
+
+        assertEquals(
+            WorkoutPlanValidationError.INVALID_DAY_ASSIGNMENT,
+            WorkoutPlanValidator.validate(schedule),
+        )
+    }
+
+    @Test
     fun rejectsInvalidSetRepAndWeightTargets() {
         val validExercise = PlannedExercise(
             exerciseId = "push-up",
@@ -76,7 +124,7 @@ class WorkoutPlanValidatorTest {
             if (day.dayOfWeek == DayOfWeek.MONDAY) {
                 day.copy(
                     status = WorkoutDayStatus.WORKOUT,
-                    muscleGroup = MuscleGroup.CHEST,
+                    muscleGroups = listOf(MuscleGroup.CHEST),
                     exercises = listOf(validExercise),
                 )
             } else {

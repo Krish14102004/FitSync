@@ -91,10 +91,10 @@ class FirestoreWorkoutPlanDataSource @Inject constructor(
 
     private fun List<WorkoutDayPlan>.toFirestoreMap(): Map<String, Any> =
         associate { day ->
-            day.dayOfWeek.name to mapOf(
+            val dayData = linkedMapOf<String, Any?>(
                 "dayOfWeek" to day.dayOfWeek.name,
                 "status" to day.status.name,
-                "muscleGroup" to day.muscleGroup?.name,
+                "muscleGroup" to day.muscleGroups.firstOrNull()?.name,
                 "exercises" to day.exercises.associate { exercise ->
                     exercise.exerciseId to mapOf(
                         "nameSnapshot" to exercise.nameSnapshot,
@@ -104,6 +104,12 @@ class FirestoreWorkoutPlanDataSource @Inject constructor(
                     )
                 },
             )
+            if (day.muscleGroups.size > 1) {
+                dayData["additionalMuscleGroups"] = day.muscleGroups
+                    .drop(1)
+                    .map { it.name }
+            }
+            day.dayOfWeek.name to dayData
         }
 
     private fun userDocument(uid: String) = firestore

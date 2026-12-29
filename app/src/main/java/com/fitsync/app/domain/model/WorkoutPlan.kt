@@ -24,7 +24,7 @@ data class PlannedExercise(
 data class WorkoutDayPlan(
     val dayOfWeek: DayOfWeek,
     val status: WorkoutDayStatus,
-    val muscleGroup: MuscleGroup?,
+    val muscleGroups: List<MuscleGroup>,
     val exercises: List<PlannedExercise>,
 )
 
@@ -40,7 +40,7 @@ fun emptyWorkoutWeek(): List<WorkoutDayPlan> =
         WorkoutDayPlan(
             dayOfWeek = day,
             status = WorkoutDayStatus.UNSCHEDULED,
-            muscleGroup = null,
+            muscleGroups = emptyList(),
             exercises = emptyList(),
         )
     }

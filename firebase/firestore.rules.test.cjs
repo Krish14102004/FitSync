@@ -21,6 +21,7 @@ const {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
 } = require("firebase/firestore");
 
@@ -121,6 +122,35 @@ function fullWorkoutWeek() {
   return schedule;
 }
 
+function fullPairedWorkoutWeek() {
+  const schedule = fullWorkoutWeek();
+  const additionalExercises = [
+    ["MONDAY", "ARMS", "biceps-curl", "Dumbbell biceps curl"],
+    ["TUESDAY", "SHOULDERS", "lateral-raise", "Lateral raise"],
+    ["WEDNESDAY", "CORE", "plank", "Forearm plank"],
+    ["THURSDAY", "LEGS", "goblet-squat", "Goblet squat"],
+    ["FRIDAY", "CHEST", "push-up", "Push-up"],
+    ["SATURDAY", "BACK", "cable-row", "Seated cable row"],
+  ];
+
+  for (const [dayOfWeek, muscleGroup, exerciseId, nameSnapshot] of additionalExercises) {
+    schedule[dayOfWeek] = {
+      ...schedule[dayOfWeek],
+      additionalMuscleGroups: [muscleGroup],
+      exercises: {
+        ...schedule[dayOfWeek].exercises,
+        [exerciseId]: {
+          nameSnapshot,
+          targetSets: 3,
+          targetReps: 10,
+          targetWeightKg: 20,
+        },
+      },
+    };
+  }
+  return schedule;
+}
+
 function workoutPlanData(version, weeklySchedule = validWeeklySchedule()) {
   return {
     version,
@@ -138,6 +168,40 @@ function savePlan(ownerDb, profileRef, planRef, planData) {
       updatedAt: serverTimestamp(),
     });
   });
+}
+
+function workoutSessionData(planData = workoutPlanData(1)) {
+  return {
+    scheduledDate: "2026-12-21",
+    planId: "v1",
+    planVersion: 1,
+    planSnapshot: planData.weeklySchedule.MONDAY,
+    status: "IN_PROGRESS",
+    startedAt: Timestamp.fromDate(new Date("2026-12-21T09:00:00.000Z")),
+    completedAt: null,
+    exerciseResults: [{
+      exerciseId: "push-up",
+      sets: [
+        {
+          setNumber: 1,
+          repetitions: 10,
+          weightKg: 20,
+          isCompleted: true,
+        },
+      ],
+    }],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+async function createOwnerAndPlan(ownerDb) {
+  const profileRef = doc(ownerDb, "users", ownerUid);
+  const planRef = doc(ownerDb, "users", ownerUid, "workoutPlans", "v1");
+  const planData = workoutPlanData(1);
+  await assertSucceeds(setDoc(profileRef, profileData()));
+  await assertSucceeds(savePlan(ownerDb, profileRef, planRef, planData));
+  return planData;
 }
 
 describe("Firestore owner profile rules", function () {
@@ -299,15 +363,27 @@ describe("Firestore owner profile rules", function () {
     ));
   });
 
-  it("rejects unlinked plans and invalid workout assignments", async function () {
+  it("rejects profile pointers to missing plan versions", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const profileRef = doc(ownerDb, "users", ownerUid);
+
+    await assertSucceeds(setDoc(profileRef, profileData()));
+    await assertFails(updateDoc(profileRef, {
+      activeWorkoutPlanId: "v1",
+      workoutPlanStatus: "ACTIVE",
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("rejects unsupported primary muscle groups", async function () {
     const ownerDb = testEnvironment
       .authenticatedContext(ownerUid, { email: ownerEmail })
       .firestore();
     const profileRef = doc(ownerDb, "users", ownerUid);
     const planRef = doc(ownerDb, "users", ownerUid, "workoutPlans", "v1");
-
     await assertSucceeds(setDoc(profileRef, profileData()));
-    await assertFails(setDoc(planRef, workoutPlanData(1)));
 
     const invalidSchedule = validWeeklySchedule();
     invalidSchedule.MONDAY = {
@@ -320,17 +396,196 @@ describe("Firestore owner profile rules", function () {
       planRef,
       workoutPlanData(1, invalidSchedule),
     ));
+  });
 
-    const mismatchedSchedule = validWeeklySchedule();
-    mismatchedSchedule.MONDAY = {
-      ...mismatchedSchedule.MONDAY,
-      muscleGroup: "BACK",
+  it("rejects weekday values that do not match the schedule key", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const profileRef = doc(ownerDb, "users", ownerUid);
+    const planRef = doc(ownerDb, "users", ownerUid, "workoutPlans", "v1");
+    await assertSucceeds(setDoc(profileRef, profileData()));
+
+    const invalidWeekdaySchedule = validWeeklySchedule();
+    invalidWeekdaySchedule.MONDAY = {
+      ...invalidWeekdaySchedule.MONDAY,
+      dayOfWeek: "TUESDAY",
     };
     await assertFails(savePlan(
       ownerDb,
       profileRef,
       planRef,
-      workoutPlanData(1, mismatchedSchedule),
+      workoutPlanData(1, invalidWeekdaySchedule),
     ));
+  });
+
+  it("allows paired groups and rejects a third group", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const profileRef = doc(ownerDb, "users", ownerUid);
+    const pairedSchedule = validWeeklySchedule();
+    pairedSchedule.MONDAY = {
+      ...pairedSchedule.MONDAY,
+      additionalMuscleGroups: ["ARMS"],
+      exercises: {
+        ...pairedSchedule.MONDAY.exercises,
+        "biceps-curl": {
+          nameSnapshot: "Dumbbell biceps curl",
+          targetSets: 3,
+          targetReps: 10,
+          targetWeightKg: 10,
+        },
+      },
+    };
+    pairedSchedule.TUESDAY = {
+      dayOfWeek: "TUESDAY",
+      status: "WORKOUT",
+      muscleGroup: "BACK",
+      additionalMuscleGroups: ["SHOULDERS"],
+      exercises: {
+        "cable-row": {
+          nameSnapshot: "Seated cable row",
+          targetSets: 3,
+          targetReps: 10,
+          targetWeightKg: 20,
+        },
+        "lateral-raise": {
+          nameSnapshot: "Lateral raise",
+          targetSets: 3,
+          targetReps: 12,
+          targetWeightKg: 5,
+        },
+      },
+    };
+
+    await assertSucceeds(setDoc(profileRef, profileData()));
+    const pairedPlan = workoutPlanData(1, pairedSchedule);
+    await assertSucceeds(savePlan(
+      ownerDb,
+      profileRef,
+      doc(ownerDb, "users", ownerUid, "workoutPlans", "v1"),
+      pairedPlan,
+    ));
+    await assertSucceeds(setDoc(
+      doc(ownerDb, "users", ownerUid, "workoutSessions", "session-2026-12-21"),
+      workoutSessionData(pairedPlan),
+    ));
+
+    const mismatchedSchedule = {
+      ...pairedSchedule,
+      MONDAY: {
+        ...pairedSchedule.MONDAY,
+        exercises: {
+          ...pairedSchedule.MONDAY.exercises,
+        },
+      },
+    };
+    mismatchedSchedule.MONDAY.additionalMuscleGroups = ["ARMS", "BACK"];
+    await assertFails(savePlan(
+      ownerDb,
+      profileRef,
+      doc(ownerDb, "users", ownerUid, "workoutPlans", "v2"),
+      workoutPlanData(2, mismatchedSchedule),
+    ));
+  });
+
+  it("allows two muscle groups across every scheduled workout day", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const profileRef = doc(ownerDb, "users", ownerUid);
+
+    await assertSucceeds(setDoc(profileRef, profileData()));
+    await assertSucceeds(savePlan(
+      ownerDb,
+      profileRef,
+      doc(ownerDb, "users", ownerUid, "workoutPlans", "v1"),
+      workoutPlanData(1, fullPairedWorkoutWeek()),
+    ));
+  });
+
+  it("allows owners to create and update session results without changing the plan snapshot", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const planData = await createOwnerAndPlan(ownerDb);
+    const sessionRef = doc(ownerDb, "users", ownerUid, "workoutSessions", "session-2026-12-21");
+    const session = workoutSessionData(planData);
+
+    await assertSucceeds(setDoc(sessionRef, session));
+    const original = await assertSucceeds(getDoc(sessionRef));
+    assert.deepEqual(original.data().planSnapshot, planData.weeklySchedule.MONDAY);
+
+    await assertSucceeds(updateDoc(sessionRef, {
+      status: "COMPLETED",
+      completedAt: Timestamp.fromDate(new Date("2026-12-21T10:00:00.000Z")),
+      exerciseResults: [{
+        exerciseId: "push-up",
+        sets: [
+          { setNumber: 1, repetitions: 10, weightKg: 20, isCompleted: true },
+          { setNumber: 2, repetitions: 8, weightKg: 20, isCompleted: true },
+        ],
+      }],
+      updatedAt: serverTimestamp(),
+    }));
+    const updated = await assertSucceeds(getDoc(sessionRef));
+    assert.deepEqual(updated.data().planSnapshot, planData.weeklySchedule.MONDAY);
+    assert.equal(updated.data().status, "COMPLETED");
+    assert.equal(updated.data().exerciseResults[0].sets.length, 2);
+    await assertFails(updateDoc(sessionRef, {
+      status: "IN_PROGRESS",
+      completedAt: null,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies cross-user session reads and writes and prevents history deletion", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const planData = await createOwnerAndPlan(ownerDb);
+    const sessionRef = doc(ownerDb, "users", ownerUid, "workoutSessions", "session-2026-12-21");
+    await assertSucceeds(setDoc(sessionRef, workoutSessionData(planData)));
+
+    const otherDb = testEnvironment
+      .authenticatedContext("other-uid", { email: "other@example.com" })
+      .firestore();
+    await assertFails(getDoc(
+      doc(otherDb, "users", ownerUid, "workoutSessions", "session-2026-12-21"),
+    ));
+    await assertFails(setDoc(
+      doc(otherDb, "users", ownerUid, "workoutSessions", "forged-session"),
+      workoutSessionData(planData),
+    ));
+    await assertFails(deleteDoc(sessionRef));
+  });
+
+  it("rejects forged plan snapshots and attempts to alter historical plan fields", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const planData = await createOwnerAndPlan(ownerDb);
+    const sessionRef = doc(ownerDb, "users", ownerUid, "workoutSessions", "session-2026-12-21");
+    const forgedSession = workoutSessionData(planData);
+    await assertFails(setDoc(sessionRef, {
+      ...forgedSession,
+      status: "COMPLETED",
+    }));
+    forgedSession.planSnapshot = {
+      ...forgedSession.planSnapshot,
+      exercises: {},
+    };
+    await assertFails(setDoc(sessionRef, forgedSession));
+
+    await assertSucceeds(setDoc(sessionRef, workoutSessionData(planData)));
+    await assertFails(updateDoc(sessionRef, {
+      planVersion: 2,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(sessionRef, {
+      planSnapshot: { ...planData.weeklySchedule.MONDAY, muscleGroup: "BACK" },
+      updatedAt: serverTimestamp(),
+    }));
   });
 });

@@ -121,16 +121,36 @@ class FirestoreWorkoutPlanRepository @Inject constructor(
 
     private fun Any?.toWorkoutDay(expectedDay: DayOfWeek): WorkoutDayPlan? {
         val data = asStringKeyedMap() ?: return null
-        if (data.keys != setOf("dayOfWeek", "status", "muscleGroup", "exercises")) return null
+        val legacyKeys = setOf("dayOfWeek", "status", "muscleGroup", "exercises")
+        if (data.keys != legacyKeys &&
+            data.keys != legacyKeys + "additionalMuscleGroups"
+        ) {
+            return null
+        }
         if (data["dayOfWeek"] != expectedDay.name) return null
         val status = (data["status"] as? String)?.let { value ->
             WorkoutDayStatus.entries.firstOrNull { it.name == value }
         } ?: return null
-        val muscleGroup = when (val value = data["muscleGroup"]) {
+        val primaryMuscleGroup = when (val value = data["muscleGroup"]) {
             null -> null
-            is String -> MuscleGroup.entries.firstOrNull { it.name == value } ?: return null
+            is String -> MuscleGroup.entries.firstOrNull {
+                it.name == value && it != MuscleGroup.REST
+            } ?: return null
             else -> return null
         }
+        val additionalMuscleGroups = if ("additionalMuscleGroups" in data) {
+            val names = data["additionalMuscleGroups"] as? List<*> ?: return null
+            names.map { name ->
+                val value = name as? String ?: return null
+                MuscleGroup.entries.firstOrNull {
+                    it.name == value && it != MuscleGroup.REST
+                } ?: return null
+            }
+        } else {
+            emptyList()
+        }
+        val muscleGroups = listOfNotNull(primaryMuscleGroup) + additionalMuscleGroups
+        if (muscleGroups.distinct().size != muscleGroups.size) return null
         val exerciseTargets = data["exercises"].asStringKeyedMap() ?: return null
         val exercises = ExerciseCatalog.starterExercises.mapNotNull { catalogExercise ->
             val target = exerciseTargets[catalogExercise.id]?.asStringKeyedMap()
@@ -163,7 +183,7 @@ class FirestoreWorkoutPlanRepository @Inject constructor(
         return WorkoutDayPlan(
             dayOfWeek = expectedDay,
             status = status,
-            muscleGroup = muscleGroup,
+            muscleGroups = muscleGroups,
             exercises = exercises,
         )
     }

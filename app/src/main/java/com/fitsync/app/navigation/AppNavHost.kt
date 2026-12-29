@@ -47,6 +47,7 @@ import com.fitsync.app.feature.auth.AuthViewModel
 import com.fitsync.app.domain.model.UserProfile
 import com.fitsync.app.feature.profile.ProfileScreen
 import com.fitsync.app.feature.profile.ProfileViewModel
+import com.fitsync.app.feature.workoutsession.WorkoutExecutionScreen
 import com.fitsync.app.feature.workoutplan.WorkoutPlanScreen
 
 @Composable
@@ -189,6 +190,8 @@ private fun AuthenticatedNavigation(
                     composable(destination.route) {
                         if (destination == AppDestination.WORKOUT_PLAN) {
                             WorkoutPlanScreen(uid = profile.uid)
+                        } else if (destination == AppDestination.HOME) {
+                            WorkoutExecutionScreen(uid = profile.uid)
                         } else {
                             PlaceholderDestination(title = destination.title)
                         }

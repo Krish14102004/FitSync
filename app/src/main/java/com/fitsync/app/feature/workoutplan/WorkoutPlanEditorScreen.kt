@@ -1,8 +1,11 @@
 package com.fitsync.app.feature.workoutplan
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,9 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
@@ -34,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
@@ -49,6 +54,7 @@ import com.fitsync.app.domain.model.WorkoutPlanStatus
 import com.fitsync.app.domain.validation.WorkoutPlanValidationError
 import java.time.DayOfWeek
 import java.time.format.TextStyle
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun WorkoutPlanEditorScreen(
@@ -56,12 +62,25 @@ internal fun WorkoutPlanEditorScreen(
     onRetry: () -> Unit,
     onSelectDay: (DayOfWeek) -> Unit,
     onDayStatusChanged: (DayOfWeek, WorkoutDayStatus) -> Unit,
-    onMuscleGroupSelected: (DayOfWeek, MuscleGroup) -> Unit,
+    onMuscleGroupToggled: (DayOfWeek, MuscleGroup) -> Unit,
     onExerciseToggled: (DayOfWeek, String) -> Unit,
     onExerciseTargetChanged: (DayOfWeek, String, ExerciseTargetField, String) -> Unit,
     onSave: () -> Unit,
     onTogglePlanStatus: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val selectDay: (DayOfWeek) -> Unit = { day ->
+        val shouldScrollToDay = state.expandedDay != day
+        onSelectDay(day)
+        if (shouldScrollToDay) {
+            val dayIndex = DayOfWeek.entries.indexOf(day)
+            coroutineScope.launch {
+                listState.animateScrollToItem(FIRST_DAY_ITEM_INDEX + dayIndex)
+            }
+        }
+    }
+
     when {
         state.isLoading -> CenteredWorkoutPlanContent {
             CircularProgressIndicator()
@@ -89,6 +108,7 @@ internal fun WorkoutPlanEditorScreen(
                 .imePadding(),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -114,6 +134,7 @@ internal fun WorkoutPlanEditorScreen(
                         plan = state.currentPlan,
                         isUpdatingStatus = state.isUpdatingStatus,
                         canToggleStatus = !state.isDirty && !state.isSaving,
+                        hasUnsavedChanges = state.isDirty && !state.isSaving,
                         onTogglePlanStatus = onTogglePlanStatus,
                     )
                 }
@@ -123,9 +144,9 @@ internal fun WorkoutPlanEditorScreen(
                         day = day,
                         isExpanded = state.expandedDay == day.dayOfWeek,
                         isEnabled = !state.isSaving && !state.isUpdatingStatus,
-                        onSelectDay = onSelectDay,
+                        onSelectDay = selectDay,
                         onDayStatusChanged = onDayStatusChanged,
-                        onMuscleGroupSelected = onMuscleGroupSelected,
+                        onMuscleGroupToggled = onMuscleGroupToggled,
                         onExerciseToggled = onExerciseToggled,
                         onExerciseTargetChanged = onExerciseTargetChanged,
                     )
@@ -161,18 +182,42 @@ internal fun WorkoutPlanEditorScreen(
                             isError = false,
                         )
                     }
-                    Text(
-                        text = stringResource(R.string.workout_plan_future_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!state.isDirty && !state.isSaving && state.savedVersion == null) {
+                        Text(
+                            text = stringResource(
+                                if (state.currentPlan == null) {
+                                    R.string.workout_plan_save_hint_new
+                                } else {
+                                    R.string.workout_plan_save_hint_existing
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (state.isDirty) {
+                        Text(
+                            text = stringResource(R.string.workout_plan_future_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Button(
                         onClick = onSave,
                         enabled = state.isDirty && !state.isSaving && !state.isUpdatingStatus,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (state.isSaving) {
-                            CircularProgressIndicator()
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(stringResource(R.string.workout_plan_saving))
+                            }
                         } else {
                             Text(
                                 stringResource(
@@ -191,6 +236,9 @@ internal fun WorkoutPlanEditorScreen(
     }
 }
 
+private const val FIRST_DAY_ITEM_INDEX = 2
+private const val MAX_MUSCLE_GROUPS_PER_DAY = 2
+
 @Composable
 private fun CenteredWorkoutPlanContent(content: @Composable () -> Unit) {
     Column(
@@ -207,6 +255,7 @@ private fun PlanStatusCard(
     plan: com.fitsync.app.domain.model.WorkoutPlan?,
     isUpdatingStatus: Boolean,
     canToggleStatus: Boolean,
+    hasUnsavedChanges: Boolean,
     onTogglePlanStatus: () -> Unit,
 ) {
     Surface(
@@ -262,10 +311,13 @@ private fun PlanStatusCard(
                     }
                     OutlinedButton(
                         onClick = onTogglePlanStatus,
-                        enabled = canToggleStatus,
+                        enabled = canToggleStatus && !isUpdatingStatus,
                     ) {
                         if (isUpdatingStatus) {
-                            CircularProgressIndicator()
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
                         } else {
                             Text(
                                 stringResource(
@@ -279,6 +331,13 @@ private fun PlanStatusCard(
                         }
                     }
                 }
+                if (hasUnsavedChanges) {
+                    Text(
+                        text = stringResource(R.string.workout_plan_save_before_status_change),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -291,13 +350,15 @@ private fun WorkoutDayCard(
     isEnabled: Boolean,
     onSelectDay: (DayOfWeek) -> Unit,
     onDayStatusChanged: (DayOfWeek, WorkoutDayStatus) -> Unit,
-    onMuscleGroupSelected: (DayOfWeek, MuscleGroup) -> Unit,
+    onMuscleGroupToggled: (DayOfWeek, MuscleGroup) -> Unit,
     onExerciseToggled: (DayOfWeek, String) -> Unit,
     onExerciseTargetChanged: (DayOfWeek, String, ExerciseTargetField, String) -> Unit,
 ) {
     val locale = LocalLocale.current.platformLocale
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -339,39 +400,51 @@ private fun WorkoutDayCard(
                 }
             }
 
-            if (isExpanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.workout_day_status_label),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    FlowRow(
-                        maxItemsInEachRow = 3,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        WorkoutDayStatus.entries.forEach { status ->
-                            FilterChip(
-                                selected = day.status == status,
-                                onClick = { onDayStatusChanged(day.dayOfWeek, status) },
-                                enabled = isEnabled,
-                                label = { Text(stringResource(status.toStringResource())) },
+                        Text(
+                            text = stringResource(R.string.workout_day_status_label),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        FlowRow(
+                            maxItemsInEachRow = 3,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            WorkoutDayStatus.entries.forEach { status ->
+                                FilterChip(
+                                    selected = day.status == status,
+                                    onClick = { onDayStatusChanged(day.dayOfWeek, status) },
+                                    enabled = isEnabled,
+                                    label = { Text(stringResource(status.toStringResource())) },
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = day.status == WorkoutDayStatus.WORKOUT,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            WorkoutDayExerciseEditor(
+                                day = day,
+                                isEnabled = isEnabled,
+                                onMuscleGroupToggled = onMuscleGroupToggled,
+                                onExerciseToggled = onExerciseToggled,
+                                onExerciseTargetChanged = onExerciseTargetChanged,
                             )
                         }
-                    }
-
-                    if (day.status == WorkoutDayStatus.WORKOUT) {
-                        WorkoutDayExerciseEditor(
-                            day = day,
-                            isEnabled = isEnabled,
-                            onMuscleGroupSelected = onMuscleGroupSelected,
-                            onExerciseToggled = onExerciseToggled,
-                            onExerciseTargetChanged = onExerciseTargetChanged,
-                        )
                     }
                 }
             }
@@ -383,14 +456,22 @@ private fun WorkoutDayCard(
 private fun WorkoutDayExerciseEditor(
     day: WorkoutDayDraft,
     isEnabled: Boolean,
-    onMuscleGroupSelected: (DayOfWeek, MuscleGroup) -> Unit,
+    onMuscleGroupToggled: (DayOfWeek, MuscleGroup) -> Unit,
     onExerciseToggled: (DayOfWeek, String) -> Unit,
     onExerciseTargetChanged: (DayOfWeek, String, ExerciseTargetField, String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         Text(
-            text = stringResource(R.string.workout_day_muscle_label),
+            text = stringResource(R.string.workout_day_muscle_groups_label),
             style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = stringResource(R.string.workout_day_muscle_groups_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(
             maxItemsInEachRow = 3,
@@ -399,42 +480,50 @@ private fun WorkoutDayExerciseEditor(
         ) {
             MuscleGroup.entries.filterNot { it == MuscleGroup.REST }.forEach { group ->
                 FilterChip(
-                    selected = day.muscleGroup == group,
-                    onClick = { onMuscleGroupSelected(day.dayOfWeek, group) },
-                    enabled = isEnabled,
+                    selected = group in day.muscleGroups,
+                    onClick = { onMuscleGroupToggled(day.dayOfWeek, group) },
+                    enabled = isEnabled &&
+                        (group in day.muscleGroups || day.muscleGroups.size < MAX_MUSCLE_GROUPS_PER_DAY),
                     label = { Text(stringResource(group.toStringResource())) },
                 )
             }
         }
 
-        day.muscleGroup?.let { group ->
+        if (day.muscleGroups.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.workout_day_exercises_label),
                 style = MaterialTheme.typography.titleSmall,
             )
-            ExerciseCatalog.forMuscleGroup(group).forEach { exercise ->
-                val isSelected = day.exercises.any { it.exerciseId == exercise.id }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .toggleable(
-                            value = isSelected,
+            day.muscleGroups.forEach { group ->
+                Text(
+                    text = stringResource(group.toStringResource()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                ExerciseCatalog.forMuscleGroup(group).forEach { exercise ->
+                    val isSelected = day.exercises.any { it.exerciseId == exercise.id }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = isSelected,
+                                enabled = isEnabled,
+                                role = Role.Checkbox,
+                                onValueChange = { onExerciseToggled(day.dayOfWeek, exercise.id) },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = null,
                             enabled = isEnabled,
-                            role = Role.Checkbox,
-                            onValueChange = { onExerciseToggled(day.dayOfWeek, exercise.id) },
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = isSelected,
-                        onCheckedChange = null,
-                        enabled = isEnabled,
-                    )
-                    Text(
-                        text = exercise.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                        )
+                        Text(
+                            text = exercise.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
             }
 
@@ -445,6 +534,10 @@ private fun WorkoutDayExerciseEditor(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                Text(
+                    text = stringResource(R.string.workout_day_targets_label),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 day.exercises.forEach { exercise ->
                     ExerciseTargetEditor(
                         exercise = exercise,
@@ -539,8 +632,9 @@ private fun WorkoutDayDraft.summaryText(): String = when (status) {
     WorkoutDayStatus.REST -> stringResource(R.string.workout_day_rest)
     WorkoutDayStatus.WORKOUT -> stringResource(
         R.string.workout_day_summary,
-        muscleGroup?.let { stringResource(it.toStringResource()) }
-            ?: stringResource(R.string.workout_day_muscle_label),
+        muscleGroups.map { group -> stringResource(group.toStringResource()) }
+            .joinToString(", ")
+            .ifEmpty { stringResource(R.string.workout_day_muscle_groups_label) },
         exercises.size,
     )
 }

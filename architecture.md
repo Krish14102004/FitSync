@@ -67,13 +67,14 @@ FitSync Android App
 - Route to the correct screen based on the selected context and verified connection permissions.
 
 ### 3.2 Recurring workout plan
-- Owner assigns each weekday as unscheduled, rest, or a workout with a muscle group and planned exercises.
+- Owner assigns each weekday as unscheduled, rest, or a workout with one or two muscle groups and planned exercises.
 - A workout target stores exercise ID/name snapshot, sets, reps, and optional weight in kilograms.
 - The weekly schedule repeats until the owner pauses it or saves a replacement version.
 - Saving creates an immutable `users/{uid}/workoutPlans/vN` document and atomically updates the profile's `activeWorkoutPlanId` and `workoutPlanStatus` fields.
 - Pausing/resuming changes only the profile status; it does not edit the plan version.
-- Firestore rules allow only the owner to read plan versions, validate weekday/status/muscle-group combinations and approved exercise IDs, and deny version updates/deletes. The domain validator checks exercise target names, sets, reps, and optional kilogram weights before app saves; those numeric target fields are not independently range-checked by Firestore rules.
-- Phase 3 workout sessions must store the plan ID/version and a snapshot of targets so future plan edits cannot rewrite history. Session snapshots are not part of the current plan-editor slice.
+- Firestore rules allow only the owner to read plan versions, validate weekday/status/primary-muscle-group combinations and the one-additional-group shape, and deny version updates/deletes. Workout-day documents retain `muscleGroup` as the primary group and may include `additionalMuscleGroups`; older single-group versions remain readable unchanged. The domain validator ensures the additional group is supported and distinct, each planned exercise belongs to one of the selected groups and comes from the starter catalog, and targets are valid before app saves; Firestore rules do not validate additional group names, exercise IDs, exercise-to-group pairing, or target ranges.
+- Workout sessions are stored under `users/{uid}/workoutSessions/{sessionId}`. Each entry stores its scheduled local date, immutable plan ID/version and workout-day snapshot, plus separately editable actual set results while in progress. Firestore rules require the snapshot to match that owner's immutable plan version, allow owner-only reads/writes, prevent changes to the scheduled date/plan reference/snapshot/start time after creation, require a finish timestamp for terminal statuses, deny reopening terminal sessions, and deny deletion.
+- Session history is currently queried newest-first with a limit of 100 entries. Domain validation checks actual set values before saves and when parsing history; Firestore also validates session shape/status and preserves the plan snapshot, but does not independently range-check each value inside `exerciseResults`.
 
 ### 3.3 Food logging
 - Favourite food is a reusable template.
@@ -110,7 +111,8 @@ users/{ownerUid}/workoutPlans/{versionId}
     MONDAY:
       dayOfWeek           # matches the map key
       status              # "UNSCHEDULED", "REST", or "WORKOUT"
-      muscleGroup         # null unless status is "WORKOUT"
+      muscleGroup         # primary group; null unless status is "WORKOUT"
+      additionalMuscleGroups? # one optional extra group; omitted for legacy/single-group days
       exercises:
         {exerciseId}:
           nameSnapshot
@@ -119,14 +121,22 @@ users/{ownerUid}/workoutPlans/{versionId}
           targetWeightKg   # nullable
 
 users/{ownerUid}/workoutSessions/{sessionId}
-  scheduledDate
-  planId
+  scheduledDate          # owner's local date in yyyy-MM-dd format
+  planId                 # immutable plan version, e.g. "v2"
   planVersion
-  planSnapshot
-  status
+  planSnapshot           # exact weekday entry copied from the immutable plan
+  status                 # IN_PROGRESS, COMPLETED, PARTIAL, or SKIPPED
   startedAt
-  completedAt
-  exerciseResults: [...]
+  completedAt?           # null until finished
+  exerciseResults:       # actual values; kept separate from planSnapshot
+    - exerciseId
+      sets:
+        - setNumber
+          repetitions?
+          weightKg?
+          isCompleted
+  createdAt
+  updatedAt
 
 users/{ownerUid}/favouriteFoods/{favouriteId}
   name

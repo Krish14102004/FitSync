@@ -26,7 +26,7 @@ data class WorkoutPlanUiState(
 data class WorkoutDayDraft(
     val dayOfWeek: DayOfWeek,
     val status: WorkoutDayStatus,
-    val muscleGroup: MuscleGroup?,
+    val muscleGroups: List<MuscleGroup>,
     val exercises: List<PlannedExerciseDraft>,
 )
 
@@ -50,7 +50,7 @@ internal fun WorkoutDayPlan.toDraft(): WorkoutDayDraft =
     WorkoutDayDraft(
         dayOfWeek = dayOfWeek,
         status = status,
-        muscleGroup = muscleGroup,
+        muscleGroups = muscleGroups,
         exercises = exercises.map(PlannedExercise::toDraft),
     )
 

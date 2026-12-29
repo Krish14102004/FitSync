@@ -89,12 +89,12 @@ class WorkoutPlanViewModel @Inject constructor(
                 } else if (status == WorkoutDayStatus.WORKOUT) {
                     day.copy(
                         status = status,
-                        muscleGroup = day.muscleGroup ?: MuscleGroup.CHEST,
+                        muscleGroups = day.muscleGroups.ifEmpty { listOf(MuscleGroup.CHEST) },
                     )
                 } else {
                     day.copy(
                         status = status,
-                        muscleGroup = null,
+                        muscleGroups = emptyList(),
                         exercises = emptyList(),
                     )
                 }
@@ -102,15 +102,32 @@ class WorkoutPlanViewModel @Inject constructor(
         }
     }
 
-    fun selectMuscleGroup(dayOfWeek: DayOfWeek, muscleGroup: MuscleGroup) {
+    fun toggleMuscleGroup(dayOfWeek: DayOfWeek, muscleGroup: MuscleGroup) {
         if (muscleGroup == MuscleGroup.REST) return
+        val selectedGroups = mutableUiState.value.days
+            .firstOrNull { it.dayOfWeek == dayOfWeek }
+            ?.muscleGroups
+            .orEmpty()
+        if (muscleGroup !in selectedGroups && selectedGroups.size >= MAX_MUSCLE_GROUPS_PER_DAY) {
+            return
+        }
         updateDays { days ->
             days.map { day ->
                 if (day.dayOfWeek == dayOfWeek) {
+                    val updatedGroups = if (muscleGroup in day.muscleGroups) {
+                        day.muscleGroups - muscleGroup
+                    } else {
+                        day.muscleGroups + muscleGroup
+                    }
                     day.copy(
                         status = WorkoutDayStatus.WORKOUT,
-                        muscleGroup = muscleGroup,
-                        exercises = if (day.muscleGroup == muscleGroup) day.exercises else emptyList(),
+                        muscleGroups = updatedGroups,
+                        exercises = day.exercises.filter { exercise ->
+                            ExerciseCatalog.starterExercises.any {
+                                it.id == exercise.exerciseId &&
+                                    it.primaryMuscleGroup in updatedGroups
+                            }
+                        },
                     )
                 } else {
                     day
@@ -126,7 +143,7 @@ class WorkoutPlanViewModel @Inject constructor(
             days.map { day ->
                 if (day.dayOfWeek != dayOfWeek ||
                     day.status != WorkoutDayStatus.WORKOUT ||
-                    day.muscleGroup != catalogExercise.primaryMuscleGroup
+                    catalogExercise.primaryMuscleGroup !in day.muscleGroups
                 ) {
                     day
                 } else {
@@ -308,7 +325,7 @@ class WorkoutPlanViewModel @Inject constructor(
             WorkoutDayPlan(
                 dayOfWeek = day.dayOfWeek,
                 status = day.status,
-                muscleGroup = day.muscleGroup,
+                muscleGroups = day.muscleGroups,
                 exercises = exercises,
             )
         }
@@ -331,6 +348,7 @@ class WorkoutPlanViewModel @Inject constructor(
     private companion object {
         const val DEFAULT_TARGET_SETS = 3
         const val DEFAULT_TARGET_REPS = 10
+        const val MAX_MUSCLE_GROUPS_PER_DAY = 2
         const val MAX_INTEGER_TARGET_LENGTH = 3
         const val MAX_WEIGHT_TARGET_LENGTH = 7
     }

@@ -28,14 +28,18 @@ object WorkoutPlanValidator {
                 WorkoutDayStatus.UNSCHEDULED,
                 WorkoutDayStatus.REST,
                 -> {
-                    if (day.muscleGroup != null || day.exercises.isNotEmpty()) {
+                    if (day.muscleGroups.isNotEmpty() || day.exercises.isNotEmpty()) {
                         return WorkoutPlanValidationError.INVALID_DAY_ASSIGNMENT
                     }
                 }
                 WorkoutDayStatus.WORKOUT -> {
-                    val muscleGroup = day.muscleGroup
-                        ?: return WorkoutPlanValidationError.MUSCLE_GROUP_REQUIRED
-                    if (muscleGroup == MuscleGroup.REST) {
+                    if (day.muscleGroups.isEmpty()) {
+                        return WorkoutPlanValidationError.MUSCLE_GROUP_REQUIRED
+                    }
+                    if (day.muscleGroups.size > MAX_MUSCLE_GROUPS_PER_DAY ||
+                        day.muscleGroups.any { it == MuscleGroup.REST } ||
+                        day.muscleGroups.distinct().size != day.muscleGroups.size
+                    ) {
                         return WorkoutPlanValidationError.INVALID_DAY_ASSIGNMENT
                     }
                     if (day.exercises.isEmpty()) {
@@ -49,7 +53,7 @@ object WorkoutPlanValidator {
                         val catalogExercise = ExerciseCatalog.starterExercises
                             .firstOrNull { it.id == exercise.exerciseId }
                             ?: return WorkoutPlanValidationError.EXERCISE_DOES_NOT_MATCH_MUSCLE_GROUP
-                        if (catalogExercise.primaryMuscleGroup != muscleGroup ||
+                        if (catalogExercise.primaryMuscleGroup !in day.muscleGroups ||
                             exercise.nameSnapshot.isBlank()
                         ) {
                             return WorkoutPlanValidationError.EXERCISE_DOES_NOT_MATCH_MUSCLE_GROUP
@@ -77,4 +81,5 @@ object WorkoutPlanValidator {
     private const val MIN_TARGET_REPS = 1
     private const val MAX_TARGET_REPS = 100
     private const val MAX_TARGET_WEIGHT_KG = 1000.0
+    private const val MAX_MUSCLE_GROUPS_PER_DAY = 2
 }
