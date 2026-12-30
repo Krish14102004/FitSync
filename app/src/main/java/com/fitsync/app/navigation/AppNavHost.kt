@@ -47,6 +47,7 @@ import com.fitsync.app.feature.auth.AuthViewModel
 import com.fitsync.app.domain.model.UserProfile
 import com.fitsync.app.feature.profile.ProfileScreen
 import com.fitsync.app.feature.profile.ProfileViewModel
+import com.fitsync.app.feature.nutrition.FoodDiaryScreen
 import com.fitsync.app.feature.workoutsession.WorkoutExecutionScreen
 import com.fitsync.app.feature.workoutplan.WorkoutPlanScreen
 
@@ -192,6 +193,11 @@ private fun AuthenticatedNavigation(
                             WorkoutPlanScreen(uid = profile.uid)
                         } else if (destination == AppDestination.HOME) {
                             WorkoutExecutionScreen(uid = profile.uid)
+                        } else if (destination == AppDestination.NUTRITION) {
+                            FoodDiaryScreen(
+                                uid = profile.uid,
+                                dailyProteinTargetGrams = profile.dailyProteinTargetGrams,
+                            )
                         } else {
                             PlaceholderDestination(title = destination.title)
                         }

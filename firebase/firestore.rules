@@ -227,6 +227,124 @@ service cloud.firestore {
           && hasValidWorkoutSessionPlanSnapshot();
       }
 
+      function hasValidFoodLog() {
+        let data = request.resource.data;
+        return data.keys().hasAll([
+            'consumedDate',
+            'foodNameSnapshot',
+            'quantity',
+            'servingUnitSnapshot',
+            'proteinPerServingGramsSnapshot',
+            'proteinGramsSnapshot',
+            'sourceFavouriteId',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'consumedDate',
+            'foodNameSnapshot',
+            'quantity',
+            'servingUnitSnapshot',
+            'proteinPerServingGramsSnapshot',
+            'proteinGramsSnapshot',
+            'sourceFavouriteId',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.consumedDate is string
+          && data.consumedDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && data.foodNameSnapshot is string
+          && data.foodNameSnapshot.size() > 0
+          && data.foodNameSnapshot.size() <= 80
+          && (data.quantity is int || data.quantity is float)
+          && data.quantity >= 0.01
+          && data.quantity <= 100
+          && data.servingUnitSnapshot is string
+          && data.servingUnitSnapshot.size() > 0
+          && data.servingUnitSnapshot.size() <= 32
+          && (data.proteinPerServingGramsSnapshot is int
+            || data.proteinPerServingGramsSnapshot is float)
+          && data.proteinPerServingGramsSnapshot >= 0
+          && data.proteinPerServingGramsSnapshot <= 500
+          && (data.proteinGramsSnapshot is int || data.proteinGramsSnapshot is float)
+          && data.proteinGramsSnapshot >= 0
+          && data.proteinGramsSnapshot <= 1000
+          && (
+            data.sourceFavouriteId == null
+            || (
+              data.sourceFavouriteId is string
+              && data.sourceFavouriteId.size() > 0
+              && data.sourceFavouriteId.size() <= 128
+            )
+          )
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
+      function isValidFavouritePreset(preset, proteinPerServingGrams) {
+        return preset is map
+          && preset.keys().hasAll(['id', 'label', 'quantity'])
+          && preset.keys().hasOnly(['id', 'label', 'quantity'])
+          && preset.id is string
+          && preset.id.matches('[A-Za-z0-9_-]{1,128}')
+          && preset.label is string
+          && preset.label.size() > 0
+          && preset.label.size() <= 40
+          && (preset.quantity is int || preset.quantity is float)
+          && preset.quantity >= 0.01
+          && preset.quantity <= 100
+          && preset.quantity * proteinPerServingGrams <= 1000;
+      }
+
+      function hasValidFavouritePresets(presets, proteinPerServingGrams) {
+        return presets is list
+          && presets.size() <= 6
+          && (presets.size() < 1 || isValidFavouritePreset(presets[0], proteinPerServingGrams))
+          && (presets.size() < 2 || isValidFavouritePreset(presets[1], proteinPerServingGrams))
+          && (presets.size() < 3 || isValidFavouritePreset(presets[2], proteinPerServingGrams))
+          && (presets.size() < 4 || isValidFavouritePreset(presets[3], proteinPerServingGrams))
+          && (presets.size() < 5 || isValidFavouritePreset(presets[4], proteinPerServingGrams))
+          && (presets.size() < 6 || isValidFavouritePreset(presets[5], proteinPerServingGrams));
+      }
+
+      function hasValidFavouriteFood() {
+        let data = request.resource.data;
+        return data.keys().hasAll([
+            'name',
+            'defaultQuantity',
+            'servingUnit',
+            'proteinPerServingGrams',
+            'servingPresets',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'name',
+            'defaultQuantity',
+            'servingUnit',
+            'proteinPerServingGrams',
+            'servingPresets',
+            'createdAt',
+            'updatedAt'
+          ])
+          && data.name is string
+          && data.name.size() > 0
+          && data.name.size() <= 80
+          && (data.defaultQuantity is int || data.defaultQuantity is float)
+          && data.defaultQuantity >= 0.01
+          && data.defaultQuantity <= 100
+          && data.servingUnit is string
+          && data.servingUnit.size() > 0
+          && data.servingUnit.size() <= 32
+          && (data.proteinPerServingGrams is int || data.proteinPerServingGrams is float)
+          && data.proteinPerServingGrams >= 0
+          && data.proteinPerServingGrams <= 500
+          && data.defaultQuantity * data.proteinPerServingGrams <= 1000
+          && hasValidFavouritePresets(data.servingPresets, data.proteinPerServingGrams)
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
       allow read: if isOwner();
       allow create: if isOwner()
         && hasValidProfile()
@@ -264,6 +382,28 @@ service cloud.firestore {
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.startedAt == resource.data.startedAt;
         allow delete: if false;
+      }
+
+      match /foodLogs/{foodLogId} {
+        allow read: if isOwner();
+        allow create: if isOwner()
+          && hasValidFoodLog()
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner()
+          && hasValidFoodLog()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner();
+      }
+
+      match /favouriteFoods/{favouriteFoodId} {
+        allow read: if isOwner();
+        allow create: if isOwner()
+          && hasValidFavouriteFood()
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner()
+          && hasValidFavouriteFood()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner();
       }
 
       match /{document=**} {

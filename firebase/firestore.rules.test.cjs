@@ -195,6 +195,36 @@ function workoutSessionData(planData = workoutPlanData(1)) {
   };
 }
 
+function foodLogData(overrides = {}) {
+  return {
+    consumedDate: "2026-12-29",
+    foodNameSnapshot: "Greek yogurt",
+    quantity: 1.5,
+    servingUnitSnapshot: "cups",
+    proteinPerServingGramsSnapshot: 10,
+    proteinGramsSnapshot: 15,
+    sourceFavouriteId: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+function favouriteFoodData(overrides = {}) {
+  return {
+    name: "Greek yogurt",
+    defaultQuantity: 1,
+    servingUnit: "cup",
+    proteinPerServingGrams: 10,
+    servingPresets: [
+      { id: "preset-2", label: "2", quantity: 2 },
+    ],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
 async function createOwnerAndPlan(ownerDb) {
   const profileRef = doc(ownerDb, "users", ownerUid);
   const planRef = doc(ownerDb, "users", ownerUid, "workoutPlans", "v1");
@@ -502,6 +532,160 @@ describe("Firestore owner profile rules", function () {
       profileRef,
       doc(ownerDb, "users", ownerUid, "workoutPlans", "v1"),
       workoutPlanData(1, fullPairedWorkoutWeek()),
+    ));
+  });
+
+  it("allows owners to create, read, edit, and delete their food logs", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const foodLogRef = doc(ownerDb, "users", ownerUid, "foodLogs", "food-log-1");
+
+    await assertSucceeds(setDoc(foodLogRef, foodLogData()));
+    const created = await assertSucceeds(getDoc(foodLogRef));
+    const originalCreatedAt = created.data().createdAt;
+    assert.equal(created.data().proteinGramsSnapshot, 15);
+
+    await assertSucceeds(setDoc(foodLogRef, {
+      quantity: 2,
+      proteinGramsSnapshot: 20,
+      updatedAt: serverTimestamp(),
+    }, { merge: true }));
+    const updated = await assertSucceeds(getDoc(foodLogRef));
+    assert.ok(originalCreatedAt.isEqual(updated.data().createdAt));
+    assert.equal(updated.data().proteinGramsSnapshot, 20);
+    await assertFails(setDoc(foodLogRef, foodLogData({
+      createdAt: Timestamp.fromDate(new Date("2000-01-01T00:00:00.000Z")),
+    }), { merge: true }));
+
+    await assertSucceeds(deleteDoc(foodLogRef));
+  });
+
+  it("denies cross-user food-log access and invalid food-log data", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const foodLogRef = doc(ownerDb, "users", ownerUid, "foodLogs", "food-log-1");
+    await assertSucceeds(setDoc(foodLogRef, foodLogData()));
+
+    const otherDb = testEnvironment
+      .authenticatedContext("other-uid", { email: "other@example.com" })
+      .firestore();
+    const otherFoodLogRef = doc(otherDb, "users", ownerUid, "foodLogs", "food-log-1");
+    await assertFails(getDoc(otherFoodLogRef));
+    await assertFails(updateDoc(otherFoodLogRef, {
+      foodNameSnapshot: "Forged",
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(
+      doc(otherDb, "users", ownerUid, "foodLogs", "forged-log"),
+      foodLogData(),
+    ));
+    await assertFails(deleteDoc(otherFoodLogRef));
+
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "foodLogs", "invalid-quantity"),
+      foodLogData({ quantity: -1 }),
+    ));
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "foodLogs", "invalid-date"),
+      foodLogData({ consumedDate: "not-a-date" }),
+    ));
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "foodLogs", "extra-field"),
+      foodLogData({ privateNote: "unexpected" }),
+    ));
+  });
+
+  it("allows owners to manage favourite foods without changing saved food-log snapshots", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const favouriteRef = doc(
+      ownerDb,
+      "users",
+      ownerUid,
+      "favouriteFoods",
+      "favourite-yogurt",
+    );
+    const foodLogRef = doc(ownerDb, "users", ownerUid, "foodLogs", "food-log-from-favourite");
+
+    await assertSucceeds(setDoc(favouriteRef, favouriteFoodData()));
+    const savedFavourite = await assertSucceeds(getDoc(favouriteRef));
+    const originalCreatedAt = savedFavourite.data().createdAt;
+    await assertSucceeds(setDoc(foodLogRef, foodLogData({
+      foodNameSnapshot: savedFavourite.data().name,
+      proteinPerServingGramsSnapshot: savedFavourite.data().proteinPerServingGrams,
+      proteinGramsSnapshot: 10,
+      sourceFavouriteId: favouriteRef.id,
+    })));
+
+    await assertSucceeds(updateDoc(favouriteRef, {
+      name: "Vanilla yogurt",
+      defaultQuantity: 1.5,
+      servingUnit: "cup",
+      proteinPerServingGrams: 12,
+      servingPresets: [{ id: "preset-1", label: "1.5", quantity: 1.5 }],
+      updatedAt: serverTimestamp(),
+    }));
+    const updatedFavourite = await assertSucceeds(getDoc(favouriteRef));
+    assert.ok(originalCreatedAt.isEqual(updatedFavourite.data().createdAt));
+    assert.equal(updatedFavourite.data().name, "Vanilla yogurt");
+    const savedLog = await assertSucceeds(getDoc(foodLogRef));
+    assert.equal(savedLog.data().foodNameSnapshot, "Greek yogurt");
+    assert.equal(savedLog.data().proteinPerServingGramsSnapshot, 10);
+    assert.equal(savedLog.data().proteinGramsSnapshot, 10);
+    assert.equal(savedLog.data().sourceFavouriteId, favouriteRef.id);
+
+    await assertSucceeds(deleteDoc(favouriteRef));
+    assert.equal((await assertSucceeds(getDoc(foodLogRef))).exists(), true);
+  });
+
+  it("denies cross-user favourite access and invalid favourite data", async function () {
+    const ownerDb = testEnvironment
+      .authenticatedContext(ownerUid, { email: ownerEmail })
+      .firestore();
+    const favouriteRef = doc(
+      ownerDb,
+      "users",
+      ownerUid,
+      "favouriteFoods",
+      "favourite-yogurt",
+    );
+    await assertSucceeds(setDoc(favouriteRef, favouriteFoodData()));
+
+    const otherDb = testEnvironment
+      .authenticatedContext("other-uid", { email: "other@example.com" })
+      .firestore();
+    const otherFavouriteRef = doc(
+      otherDb,
+      "users",
+      ownerUid,
+      "favouriteFoods",
+      "favourite-yogurt",
+    );
+    await assertFails(getDoc(otherFavouriteRef));
+    await assertFails(updateDoc(otherFavouriteRef, {
+      name: "Forged",
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(
+      doc(otherDb, "users", ownerUid, "favouriteFoods", "forged-favourite"),
+      favouriteFoodData(),
+    ));
+    await assertFails(deleteDoc(otherFavouriteRef));
+
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "favouriteFoods", "invalid-quantity"),
+      favouriteFoodData({ defaultQuantity: -1 }),
+    ));
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "favouriteFoods", "invalid-preset"),
+      favouriteFoodData({ servingPresets: [{ id: "bad", label: "", quantity: -1 }] }),
+    ));
+    await assertFails(setDoc(
+      doc(ownerDb, "users", ownerUid, "favouriteFoods", "extra-field"),
+      favouriteFoodData({ privateNote: "unexpected" }),
     ));
   });
 

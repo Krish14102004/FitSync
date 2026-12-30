@@ -59,6 +59,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun WorkoutPlanEditorScreen(
     state: WorkoutPlanUiState,
+    reminderContent: @Composable () -> Unit = {},
     onRetry: () -> Unit,
     onSelectDay: (DayOfWeek) -> Unit,
     onDayStatusChanged: (DayOfWeek, WorkoutDayStatus) -> Unit,
@@ -137,6 +138,10 @@ internal fun WorkoutPlanEditorScreen(
                         hasUnsavedChanges = state.isDirty && !state.isSaving,
                         onTogglePlanStatus = onTogglePlanStatus,
                     )
+                }
+
+                item {
+                    reminderContent()
                 }
 
                 items(state.days, key = { it.dayOfWeek.name }) { day ->
@@ -236,7 +241,7 @@ internal fun WorkoutPlanEditorScreen(
     }
 }
 
-private const val FIRST_DAY_ITEM_INDEX = 2
+private const val FIRST_DAY_ITEM_INDEX = 3
 private const val MAX_MUSCLE_GROUPS_PER_DAY = 2
 
 @Composable

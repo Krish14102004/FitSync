@@ -17,7 +17,7 @@
 | Authentication | Firebase Authentication | Account identity |
 | Cloud database | Cloud Firestore | User data and synchronization |
 | Push notifications | Firebase Cloud Messaging | Remote notifications if needed |
-| Local reminders | WorkManager / AlarmManager as justified | Scheduled local gym reminders |
+| Local reminders | WorkManager | Deferrable local gym reminders; exact alarms are not required |
 | Image storage | Firebase Storage (deferred unless needed) | Optional user media |
 | Testing | JUnit, MockK, Compose UI Test | Unit and UI testing |
 | Build | Gradle Kotlin DSL | Build configuration |
@@ -77,13 +77,21 @@ FitSync Android App
 - Session history is currently queried newest-first with a limit of 100 entries. Domain validation checks actual set values before saves and when parsing history; Firestore also validates session shape/status and preserves the plan snapshot, but does not independently range-check each value inside `exerciseResults`.
 
 ### 3.3 Food logging
-- Favourite food is a reusable template.
-- Selecting a favourite creates a new `FoodLogEntry` for the selected date.
-- Calculate protein from the confirmed quantity and the favourite's protein basis.
-- Store the calculated protein amount in the log entry as a snapshot.
-- Changing the favourite later does not recalculate historical entries.
+- A `FoodLog` is a dated record, independent from any reusable favourite-food template.
+- Store the food name, serving quantity and unit, protein per serving, and calculated protein amount as snapshots on the log.
+- Sum each entry's saved `proteinGramsSnapshot` for the selected date; compare that logged/estimated total with the profile's daily target.
+- Editing or deleting a diary entry is explicit. Editing or deleting a favourite later must not modify saved food logs.
+- Favourite templates have an owner-scoped default quantity, serving unit, protein estimate per serving, and up to six reusable quantity presets. Quick-add copies the currently selected template values into a new dated log; the log's copied values remain stable if the template changes.
+- The diary permits manual entry, date navigation, favourite management, quick-add, and quantity adjustment before logging.
 
-### 3.4 Family Progress Check
+### 3.4 Gym reminders
+- Reminder preferences are stored locally in Preferences DataStore and scoped by Firebase user ID. No reminder data is uploaded to Firestore.
+- WorkManager schedules one-time work for each workout weekday in the active recurring plan. Rest/unscheduled days and paused plans do not produce reminders.
+- Each work request is versioned so plan edits, pause/resume, time changes, and disabling reminders cancel stale work and rebuild the schedule.
+- A reminder posts to an Android notification channel after the user grants notification permission on Android 13+. A denied permission leaves reminders disabled and provides a link to app notification settings.
+- WorkManager persists work across process restarts and device reboots. Delivery is deferrable and may be delayed by Android battery restrictions; no exact-alarm permission is requested.
+
+### 3.5 Family Progress Check
 - Owner creates a time-limited invitation or request.
 - Family member authenticates independently.
 - Owner approves the connection.
@@ -141,18 +149,25 @@ users/{ownerUid}/workoutSessions/{sessionId}
 users/{ownerUid}/favouriteFoods/{favouriteId}
   name
   defaultQuantity
-  unit
-  proteinGramsPerServing
-  servingPresets
+  servingUnit
+  proteinPerServingGrams
+  servingPresets:          # list of {id, label, quantity}; max 6
+    - id
+      label
+      quantity
+  createdAt
   updatedAt
 
 users/{ownerUid}/foodLogs/{foodLogId}
-  consumedAt
+  consumedDate           # owner's local date in yyyy-MM-dd format
   foodNameSnapshot
   quantity
-  unit
+  servingUnitSnapshot
+  proteinPerServingGramsSnapshot
   proteinGramsSnapshot
-  sourceFavouriteId
+  sourceFavouriteId      # favourite ID at logging time, or null for manual entry
+  createdAt
+  updatedAt
 
 users/{ownerUid}/dailySummaries/{yyyy-MM-dd}
   proteinTargetGrams
